@@ -1,0 +1,6 @@
+{
+  "uuid": "disable-unredirect@local",
+  "name": "Disable Fullscreen Unredirect",
+  "description": "Keeps shell blur during fullscreen",
+  "shell-version": ["50"]
+}

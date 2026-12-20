@@ -1,0 +1,193 @@
+diff -ruN a/components/tilingsystem/resizeManager.js b/components/tilingsystem/resizeManager.js
+--- a/components/tilingsystem/resizeManager.js
++++ b/components/tilingsystem/resizeManager.js
+@@ -2,6 +2,11 @@
+ import SignalHandling from "../../utils/signalHandling.js";
+ import Settings from "../../settings/settings.js";
+ import { getWindows } from "../../utils/ui.js";
++import GLib from "gi://GLib";
++import * as Main from "resource:///org/gnome/shell/ui/main.js";
++import GlobalState from "../../utils/globalState.js";
++import Tile from "../layout/Tile.js";
++import { moveLine, movedLines } from "../../utils/sessionLayout.js";
+ 
+ class ResizingManager {
+   _signals;
+@@ -17,6 +22,7 @@
+       "grab-op-begin",
+       (_display, window, grabOp) => {
+         const moving = grabOp === Meta.GrabOp.KEYBOARD_MOVING || grabOp === Meta.GrabOp.MOVING;
++        this._resizeStart = !moving && window?.assignedTile ? { window, rect: window.get_frame_rect().copy() } : null;
+         if (moving || !Settings.RESIZE_COMPLEMENTING_WINDOWS) return;
+         this._onWindowResizingBegin(window, grabOp & ~1024);
+       }
+@@ -28,11 +34,49 @@
+         const moving = grabOp === Meta.GrabOp.KEYBOARD_MOVING || grabOp === Meta.GrabOp.MOVING;
+         if (moving) return;
+         this._onWindowResizingEnd(window);
++        this._rememberResize(window);
+       }
+     );
+   }
+ 
++  _rememberResize(window) {
++    const start = this._resizeStart;
++    this._resizeStart = null;
++    if (!start || start.window !== window) return;
++    // give the client a moment to commit its final size
++    this._rememberId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
++      this._rememberId = 0;
++      this._applyResize(window, start.rect);
++      return GLib.SOURCE_REMOVE;
++    });
++  }
++
++  _applyResize(window, startRect) {
++    const workspace = window.get_workspace();
++    const tile = window.assignedTile;
++    if (!workspace || !tile) return;
++    const monitor = window.get_monitor();
++    const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor);
++    const layout = GlobalState.get().getSelectedLayoutOfMonitor(monitor, workspace.index());
++    const windows = getWindows(workspace).filter((w) => w.assignedTile && w.get_monitor() === monitor);
++    let tiles = layout.tiles;
++    let changed = false;
++    for (const { pos, size, from, to } of movedLines(tile, startRect, window.get_frame_rect(), workArea)) {
++      const next = moveLine(tiles, pos, size, from, to);
++      if (!next) continue;
++      tiles = next;
++      changed = true;
++      windows.forEach((w) => {
++        const moved = moveLine([w.assignedTile], pos, size, from, to);
++        if (moved) w.assignedTile = new Tile(moved[0]);
++      });
++    }
++    if (changed) GlobalState.get().setSessionTiles(layout.id, tiles);
++  }
++
+   destroy() {
++    if (this._rememberId) GLib.source_remove(this._rememberId);
++    this._rememberId = 0;
+     if (this._signals) this._signals.disconnect();
+   }
+ 
+diff -ruN a/components/tilingsystem/tilingManager.js b/components/tilingsystem/tilingManager.js
+--- a/components/tilingsystem/tilingManager.js
++++ b/components/tilingsystem/tilingManager.js
+@@ -157,13 +157,13 @@
+       GlobalState.get(),
+       GlobalState.SIGNAL_LAYOUTS_CHANGED,
+       () => {
+-        const ws = global.workspaceManager.get_active_workspace();
+-        if (!ws) return;
+-        const layout = GlobalState.get().getSelectedLayoutOfMonitor(
+-          this._monitor.index,
+-          ws.index()
+-        );
+-        this._workspaceTilingLayout.get(ws)?.relayout({ layout });
++        this._workspaceTilingLayout.forEach((tilingLayout, ws) => {
++          const layout = GlobalState.get().getSelectedLayoutOfMonitor(
++            this._monitor.index,
++            ws.index()
++          );
++          tilingLayout.relayout({ layout });
++        });
+       }
+     );
+     this._signals.connect(Settings, Settings.KEY_INNER_GAPS, () => {
+diff -ruN a/utils/globalState.js b/utils/globalState.js
+--- a/utils/globalState.js
++++ b/utils/globalState.js
+@@ -8,7 +8,11 @@
+ import * as Main from "resource:///org/gnome/shell/ui/main.js";
+ import { logger } from "./logger.js";
+ import { getWindows } from "./ui.js";
++import Layout from "../components/layout/Layout.js";
++import Tile from "../components/layout/Tile.js";
++import { sessionTiles } from "./sessionLayout.js";
+ const debug = logger("GlobalState");
++const withSession = (lay) => sessionTiles.has(lay.id) ? new Layout(sessionTiles.get(lay.id), lay.id) : lay;
+ const _GlobalState = class _GlobalState extends GObject.Object {
+   _signals;
+   _layouts;
+@@ -176,8 +180,13 @@
+     Settings.save_selected_layouts(to_be_saved);
+   }
+ 
++  setSessionTiles(layoutId, tiles) {
++    sessionTiles.set(layoutId, tiles.map((t) => new Tile(t)));
++    this.emit(_GlobalState.SIGNAL_LAYOUTS_CHANGED);
++  }
++
+   get layouts() {
+-    return this._layouts;
++    return this._layouts.map(withSession);
+   }
+ 
+   addLayout(newLay) {
+@@ -205,6 +214,7 @@
+       (lay) => lay.id === newLay.id
+     );
+     if (layFoundIndex === -1) return;
++    sessionTiles.delete(newLay.id);
+     this._layouts[layFoundIndex] = newLay;
+     this.layouts = this._layouts;
+   }
+@@ -229,9 +239,9 @@
+     const monitors_selected = workspaceIndex < selectedLayouts.length ? selectedLayouts[workspaceIndex] : _GlobalState.get().layouts[0].id;
+     if (monitorIndex < 0 || monitorIndex >= monitors_selected.length)
+       monitorIndex = 0;
+-    return this._layouts.find(
++    return withSession(this._layouts.find(
+       (lay) => lay.id === monitors_selected[monitorIndex]
+-    ) || this._layouts[0];
++    ) || this._layouts[0]);
+   }
+ 
+   get tilePreviewAnimationTime() {
+diff -ruN a/utils/sessionLayout.js b/utils/sessionLayout.js
+--- a/utils/sessionLayout.js
++++ b/utils/sessionLayout.js
+@@ -0,0 +1,42 @@
++// Local patch: resized tiles are remembered until logout. Module state survives
++// extension disable/enable (screen lock), and is never written to settings.
++const sessionTiles = /* @__PURE__ */ new Map();
++const EPS = 0.005;
++const MIN = 0.05;
++
++// Move the split line at `from` to `to` on one axis. null if a tile would vanish.
++function moveLine(tiles, pos, size, from, to) {
++  const moved = tiles.map((t) => {
++    const n = { ...t };
++    if (Math.abs(t[pos] - from) < EPS) {
++      n[pos] = to;
++      n[size] = t[pos] + t[size] - to;
++    } else if (Math.abs(t[pos] + t[size] - from) < EPS) {
++      n[size] = to - t[pos];
++    }
++    return n;
++  });
++  return moved.every((t) => t[size] >= MIN) ? moved : null;
++}
++
++// Which split lines moved, given the window's tile and frame rect before and after
++function movedLines(tile, before, after, workArea) {
++  const lines = [];
++  for (const [pos, size] of [["x", "width"], ["y", "height"]]) {
++    if (Math.abs(after[size] - before[size]) < 2) continue;
++    for (const far of [false, true]) {
++      const from = tile[pos] + (far ? tile[size] : 0);
++      const delta = after[pos] - before[pos] + (far ? after[size] - before[size] : 0);
++      // screen edges are not split lines
++      if (from < EPS || from > 1 - EPS || Math.abs(delta) < 2) continue;
++      lines.push({ pos, size, from, to: from + delta / workArea[size] });
++    }
++  }
++  return lines;
++}
++
++export {
++  sessionTiles,
++  moveLine,
++  movedLines
++};
