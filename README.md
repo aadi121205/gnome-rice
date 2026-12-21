@@ -32,3 +32,12 @@ Wallpaper is not included.
 Remembers resized tiles until logout. From the Tiling Shell 18.0 extension folder:
 
     patch -p1 < /path/to/patches/tilingshell-18.0-session-resize.patch
+
+## Optional Rounded Window Corners patch
+
+Lets Rounded Window Corners and Blur my Shell's app blur work together. The effect goes on the
+window's surface instead of the whole window actor, so the blur is not rendered into an offscreen
+buffer. Set Blur my Shell's application corner radius to match the rounded corners radius.
+From the extension folder:
+
+    patch -p1 < /path/to/patches/rounded-window-corners-25-blur-compat.patch

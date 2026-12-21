@@ -1,0 +1,53 @@
+--- a/manager/utils.js	2026-12-21 14:18:11.547415863 +0530
++++ b/manager/utils.js	2026-12-21 14:18:11.548826222 +0530
+@@ -7,16 +7,32 @@
+ import { logDebug } from '../utils/log.js';
+ import { getPref } from '../utils/settings.js';
+ /**
++ * Find the window's own surface actor, skipping actors that other extensions
++ * (Blur my Shell) insert into the window actor.
++ *
++ * @param actor - The window actor.
++ * @returns The surface actor, or null if it is not ready yet.
++ */
++function findSurfaceActor(actor) {
++    for (let child = actor.get_first_child(); child; child = child.get_next_sibling()) {
++        if (!child.name?.startsWith('bms-'))
++            return child;
++    }
++    return null;
++}
++/**
+  * Get the actor that rounded corners should be applied to.
+- * In Wayland, the effect is applied to WindowActor, but in X11, it is applied
+- * to WindowActor.first_child.
++ * The effect goes on the window's surface actor, never on the WindowActor
++ * itself: Blur my Shell adds its blur actor inside the WindowActor, and an
++ * effect on the parent would render that blur into an offscreen buffer where
++ * it cannot sample the backdrop (glitches, stalls). Falls back to the
++ * WindowActor if no surface child is found.
+  *
+  * @param actor - The window actor to unwrap.
+  * @returns The correct actor that the effect should be applied to.
+  */
+ export function unwrapActor(actor) {
+-    const type = actor.metaWindow.get_client_type();
+-    return type === Meta.WindowClientType.X11 ? actor.get_first_child() : actor;
++    return findSurfaceActor(actor) ?? actor;
+ }
+ /**
+  * Get the correct rounded corner setting for a window (custom settings if a
+@@ -43,12 +59,7 @@
+  * @returns The corresponding Clutter.Effect object.
+  */
+ export function getRoundedCornersEffect(actor) {
+-    const win = actor.metaWindow;
+-    const name = ROUNDED_CORNERS_EFFECT;
+-    const isXwayland = win.get_client_type() === Meta.WindowClientType.X11 && actor.firstChild;
+-    return isXwayland
+-        ? actor.firstChild.get_effect(name)
+-        : actor.get_effect(name);
++    return unwrapActor(actor).get_effect(ROUNDED_CORNERS_EFFECT);
+ }
+ /** Compute outer bounds for rounded corners of a window
+  *
