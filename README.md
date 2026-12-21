@@ -19,7 +19,6 @@ GNOME Shell 50.1 on Wayland: blurred, rounded, tiled, with a 10px gap around max
 Included here:
 
 - `maximize-gaps@local`: gap around maximized windows. It sets Tiling Shell's outer gap to 0 while on.
-- `disable-unredirect@local`: keeps shell blur during fullscreen.
 
 ## Apply
 

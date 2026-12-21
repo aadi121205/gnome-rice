@@ -13,4 +13,4 @@ for f in settings/*.ini; do
     esac
     dconf load "$path" < "$f"
 done
-echo "Log out and back in, then enable maximize-gaps@local and disable-unredirect@local."
+echo "Log out and back in, then enable maximize-gaps@local."
