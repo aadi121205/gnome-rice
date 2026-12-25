@@ -3,6 +3,14 @@
 GNOME Shell 50.1 on Wayland: blurred, rounded, tiled, with a 10px gap around maximized windows
 (none in fullscreen).
 
+![Desktop with the dock and a floating, blurred terminal](screenshots/desktop.webp)
+
+| Tiled windows | Terminal |
+|---|---|
+| ![Two windows tiled side by side](screenshots/tiled.webp) | ![Maximized terminal with the gap around it](screenshots/terminal.webp) |
+
+![App grid over the blurred wallpaper](screenshots/app-grid.webp)
+
 ## Extensions
 
 | Name | UUID | Version |
