@@ -41,3 +41,9 @@ buffer. Set Blur my Shell's application corner radius to match the rounded corne
 From the extension folder:
 
     patch -p1 < /path/to/patches/rounded-window-corners-25-blur-compat.patch
+
+## Optional Open Bar patch
+
+Removes the blank space left in the panel by hidden indicators. From the Open Bar extension folder:
+
+    patch -p1 < /path/to/patches/openbar-49-hidden-indicator-gap.patch

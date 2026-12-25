@@ -1,0 +1,11 @@
+--- a/extension.js	2026-12-23 13:04:38.673787978 +0530
++++ b/extension.js	2026-12-23 13:04:38.689732092 +0530
+@@ -457,6 +457,8 @@
+             for(const btn of box) {
+                 // Screen recording/share indicators use ButtonBox instead of Button
+                 if(btn.child instanceof PanelMenu.Button || btn.child instanceof PanelMenu.ButtonBox) {
++                    // Hidden indicators keep a shown container, whose padding leaves a gap
++                    btn.visible = btn.child.visible;
+                     if(btn.child.visible) {
+                         if(isFirst) {
+                             firstIdx = idx;
